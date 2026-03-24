@@ -1,0 +1,157 @@
+---
+title: "Difference-in-Differences with Network Spillovers: MMF Reform Application"
+author: "Hong Miao, Haonan Wang, Piotr Kokoszka"
+date: "`r Sys.Date()`"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{MMF Reform Application}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 5
+)
+```
+
+## Overview
+
+This vignette demonstrates the **didnet** package using a simulated
+dataset that mirrors the structure of the 2016 SEC Money Market Fund
+reform application from Miao, Wang, and Kokoszka (2026). The actual
+application uses SEC Form N-MFP data; here we generate synthetic data
+with the same features to illustrate the workflow.
+
+## The Problem
+
+In many difference-in-differences settings, treated and control units
+are connected through a network. When treatment generates spillovers
+through the network, SUTVA is violated and the standard DiD estimator is
+biased. The bias has two components:
+
+- **Control contamination (B1)**: Control outcomes absorb spillover
+  effects from treated units, inflating the apparent treatment effect.
+- **Trend divergence (B2)**: Units with different network positions
+  may follow different trends, even absent treatment.
+
+The PTN estimator corrects for both sources of bias.
+
+## Simulated Data
+
+We generate a network of 200 funds with a stochastic block model
+(10 communities), treatment correlated with network centrality, and
+spillovers through the pre-treatment network.
+
+```{r simulate}
+library(didnet)
+set.seed(42)
+
+N <- 200
+K <- 10  # communities
+
+# Stochastic block model network
+sizes <- rep(N / K, K)
+community <- rep(1:K, each = N / K)
+
+# Edge probabilities: p_in = 0.3 within, p_out = 0.02 across
+A <- matrix(0, N, N)
+for (i in 1:(N-1)) {
+  for (j in (i+1):N) {
+    p <- ifelse(community[i] == community[j], 0.3, 0.02)
+    A[i, j] <- A[j, i] <- rbinom(1, 1, p)
+  }
+}
+
+# Row-normalize to get W
+W <- A * matrix(rbeta(N * N, 2, 5), N, N)
+diag(W) <- 0
+W[A == 0] <- 0
+rs <- rowSums(W)
+rs[rs == 0] <- 1
+W <- W / rs
+
+# Treatment: correlated with community and centrality
+degree <- rowSums(A)
+treat_prob <- plogis(-1.5 + 1.5 * (community <= 4) + 0.5 * degree / max(degree))
+D <- rbinom(N, 1, treat_prob)
+
+# Network exposure
+G <- as.numeric(W %*% D)
+
+# True parameters
+tau0 <- -1.0   # direct ATT
+gamma <- 0.5   # spillover coefficient
+
+# Generate first-differenced outcome
+DY <- tau0 * D + gamma * G + rnorm(N, sd = 0.5)
+```
+
+## Step 1: Standard DiD (Biased)
+
+```{r did}
+# Naive DiD ignoring spillovers
+tau_did <- mean(DY[D == 1]) - mean(DY[D == 0])
+cat(sprintf("Standard DiD: %.3f (true direct ATT = %.1f)\n", tau_did, tau0))
+```
+
+The standard DiD estimate is biased because it conflates the direct
+treatment effect with control contamination.
+
+## Step 2: PTN Estimator
+
+```{r ptn}
+# Linear specification
+fit_lin <- ptn_estimate(DY, D, W, f_spec = "linear", ipw = TRUE,
+                        cluster = community)
+print(fit_lin)
+
+# Semiparametric specification
+fit_semi <- ptn_estimate(DY, D, W, f_spec = "semiparametric", ipw = TRUE,
+                         cluster = community)
+print(fit_semi)
+```
+
+The PTN estimator removes the spillover contamination and recovers
+an estimate much closer to the true direct ATT of -1.0.
+
+## Step 3: Bootstrap Inference
+
+The analytical standard error may undercover due to the two-step
+estimation uncertainty. The pairs cluster bootstrap provides more
+reliable inference:
+
+```{r bootstrap, eval = FALSE}
+boot <- ptn_bootstrap(fit_semi, cluster = community, B = 499)
+print(boot)
+```
+
+## Step 4: Sensitivity Analysis
+
+How robust is the conclusion to potential post-treatment network
+evolution?
+
+```{r sensitivity}
+# Calibrate delta from a hypothetical pre-treatment shift
+delta_hat <- 0.05
+
+sens <- ptn_sensitivity(fit_lin, delta_hat = delta_hat)
+print(sens)
+```
+
+The breakdown value tells us how much the network would need to change
+to overturn the sign of the estimated effect.
+
+## Summary
+
+The **didnet** workflow:
+
+1. `ptn_estimate()` — correct DiD for network spillovers
+2. `ptn_bootstrap()` — reliable inference via cluster bootstrap
+3. `ptn_sensitivity()` — quantify robustness to network evolution
+
+For the full empirical application to the 2016 MMF reform, see
+Miao, Wang, and Kokoszka (2026).

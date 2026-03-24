@@ -1,0 +1,38 @@
+Package: didnet
+Title: Difference-in-Differences with Network Spillovers
+Version: 0.1.0
+Authors@R: c(
+    person("Hong", "Miao", email = "hong.miao@colostate.edu",
+           role = c("aut", "cre")),
+    person("Haonan", "Wang", role = "aut"),
+    person("Piotr", "Kokoszka", role = "aut"))
+Description: Implements the pre-treatment network (PTN) estimator for
+    difference-in-differences designs with endogenous network spillovers.
+    The standard DiD estimator is biased when treated and control units are
+    connected through a network, because control outcomes are contaminated
+    by spillover effects. The PTN estimator corrects for this bias by
+    (1) estimating a semiparametric spillover function from control-unit
+    first differences, (2) de-spillovering control outcomes, and
+    (3) applying inverse-probability weighting on network position.
+    Provides point estimation, pairs cluster bootstrap inference, network
+    HAC variance estimation, and sensitivity analysis with breakdown
+    frontiers. See Miao, Wang, and Kokoszka (2026) for methodological
+    details.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2
+Depends: R (>= 4.0.0)
+Imports:
+    splines,
+    stats,
+    Matrix
+Suggests:
+    fixest,
+    igraph,
+    knitr,
+    rmarkdown,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+URL: https://github.com/hmiao-csu/didnet
+BugReports: https://github.com/hmiao-csu/didnet/issues
